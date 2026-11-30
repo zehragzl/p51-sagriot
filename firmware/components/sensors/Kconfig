@@ -2,11 +2,11 @@ menu "SAgrIoT sensors"
 
     config SAGRIOT_I2C_SDA_GPIO
         int "SHT31 SDA pin"
-        default 8
+        default 4
 
     config SAGRIOT_I2C_SCL_GPIO
         int "SHT31 SCL pin"
-        default 9
+        default 5
 
     config SAGRIOT_RS485_TX_GPIO
         int "RS485 module DI (ESP TX) pin"
@@ -17,8 +17,8 @@ menu "SAgrIoT sensors"
         default 18
 
     config SAGRIOT_RS485_DE_GPIO
-        int "RS485 module DE+RE pin (-1: auto-direction module)"
-        default -1
+        int "RS485 module DE+RE (RSE) pin (-1: auto-direction module)"
+        default 8
         range -1 48
 
     config SAGRIOT_PROBE_BAUD
@@ -31,17 +31,20 @@ menu "SAgrIoT sensors"
         range 1 247
 
     config SAGRIOT_PROBE_PWR_GPIO
-        int "Probe power MOSFET gate pin (-1: probe always on)"
-        default -1
+        int "Probe power switch pin (-1: probe always on)"
+        default 7
         range -1 48
 
     config SAGRIOT_PROBE_PWR_ACTIVE_LOW
-        bool "Probe power is on when the pin is low (P-MOSFET, high side)"
-        default y
+        bool "Probe power is on when the pin is low (P-MOSFET gate driven directly)"
+        default n
+        help
+            Off for the 30 Nov board: GPIO 7 drives a 2N7000, which pulls the
+            IRF4905 gate low, so the probe is on when the pin is high.
 
     config SAGRIOT_PROBE_WARMUP_MS
         int "Probe warm-up after power on (ms)"
-        default 1000
+        default 1500
         range 0 10000
         help
             Time from switching the probe on to the first Modbus request.
