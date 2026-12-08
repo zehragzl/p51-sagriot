@@ -1,19 +1,22 @@
 # Cloud side: MQTT broker + cloud service, everything the VM runs.
 # On a new VM: copy this folder, create mosquitto/passwd and .env (see
 # cloud/README.md), then `docker compose up -d`.
+# The same stack runs on the Pi next to the gateway broker until a cloud
+# server is used: set MQTT_PORT=1884 in .env (see deploy/pi/README.md).
 services:
   mosquitto:
     image: eclipse-mosquitto:2
     restart: unless-stopped
     ports:
-      - "1883:1883"
+      - "${MQTT_PORT:-1883}:1883"
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./mosquitto/passwd:/mosquitto/config/passwd:ro
       - mosquitto-data:/mosquitto/data
 
   cloud:
-    image: python:3.12-slim
+    build: .
+    image: sagriot-cloud
     restart: unless-stopped
     depends_on: [mosquitto]
     working_dir: /app
@@ -22,10 +25,10 @@ services:
       - cloud-state:/state            # twin + 24 h buffers survive restarts
     env_file: .env
     # service.py: baseline + digital twin (fake_cloud.py was the echo stand-in)
-    command: ["sh", "-c", "pip install --quiet 'paho-mqtt>=2.0' numpy && python -u service.py --host mosquitto --state /state $${NODES_FILE:+--nodes $$NODES_FILE}"]
+    command: ["sh", "-c", "python -u service.py --host mosquitto --state /state $${NODES_FILE:+--nodes $$NODES_FILE}"]
 
   telegram:
-    image: python:3.12-slim
+    image: sagriot-cloud
     container_name: sagriot-telegram
     restart: unless-stopped
     depends_on:
@@ -36,7 +39,8 @@ services:
       - ./:/app:ro
       - cloud-state:/state            # chat id and farmer feedback (feedback.jsonl)
     env_file: .env                    # needs TELEGRAM_TOKEN
-    command: ["sh", "-c", "pip install --quiet 'paho-mqtt>=2.0' && python -u telegram_bot.py --host mosquitto --state /state/bot_state.json --feedback /state/feedback.jsonl"]
+    profiles: ["telegram"]             # start with: docker compose --profile telegram up -d
+    command: ["sh", "-c", "python -u telegram_bot.py --host mosquitto --state /state/bot_state.json --feedback /state/feedback.jsonl"]
 
 volumes:
   mosquitto-data:

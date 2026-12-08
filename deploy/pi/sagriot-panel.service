@@ -1,0 +1,15 @@
+[Unit]
+Description=SAgrIoT digital twin web panel (port 8080)
+After=mosquitto.service network-online.target
+Wants=mosquitto.service
+
+[Service]
+User=sagriot
+WorkingDirectory=/home/sagriot/p51-sagriot
+EnvironmentFile=/home/sagriot/p51-sagriot/deploy/pi/gateway.env
+ExecStart=/home/sagriot/p51-sagriot/.venv/bin/python -u gateway/twin_panel.py --http 8080 --title "Sera saksısı"
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

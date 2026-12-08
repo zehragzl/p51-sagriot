@@ -1,0 +1,15 @@
+[Unit]
+Description=SAgrIoT gateway logger (every MQTT message -> SQLite)
+After=mosquitto.service network-online.target
+Wants=mosquitto.service
+
+[Service]
+User=sagriot
+WorkingDirectory=/home/sagriot/p51-sagriot
+EnvironmentFile=/home/sagriot/p51-sagriot/deploy/pi/gateway.env
+ExecStart=/home/sagriot/p51-sagriot/.venv/bin/python -u gateway/logger.py --db data/gateway.db
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

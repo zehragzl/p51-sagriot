@@ -1,0 +1,4 @@
+{
+  "default": {"field_capacity": 25.0, "step_minutes": 5, "auto_fc": true},
+  "node01":  {"field_capacity": 25.0, "step_minutes": 5, "auto_fc": true}
+}

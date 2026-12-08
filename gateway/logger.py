@@ -11,6 +11,7 @@ Usage
 """
 import argparse
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -73,6 +74,8 @@ def main():
     parser = argparse.ArgumentParser(description="SAgrIoT gateway logger")
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=1883)
+    parser.add_argument("--user", default=os.environ.get("MQTT_USER"))
+    parser.add_argument("--password", default=os.environ.get("MQTT_PASSWORD"))
     parser.add_argument("--db", default="data/gateway.db")
     args = parser.parse_args()
 
@@ -94,6 +97,8 @@ def main():
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="sagriot-gateway")
     client.on_connect = on_connect
     client.on_message = on_message
+    if args.user:
+        client.username_pw_set(args.user, args.password)
     client.connect(args.host, args.port)
     try:
         client.loop_forever()

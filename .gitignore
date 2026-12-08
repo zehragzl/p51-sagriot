@@ -31,3 +31,7 @@ data/bot_state.json
 data/feedback.jsonl
 .env
 cloud/.env
+
+# Pi deployment secrets / site settings
+deploy/pi/gateway.env
+cloud/nodes.json

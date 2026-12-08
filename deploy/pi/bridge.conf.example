@@ -1,0 +1,21 @@
+# Gateway -> cloud bridge. Installed as /etc/mosquitto/conf.d/bridge.conf
+# by setup.sh, with the cloud password filled in.
+# Cloud stack on the Pi itself:   address 127.0.0.1:1884
+# Cloud stack on a server later:  address <SERVER_IP>:1883   (only this line changes)
+connection sagriot-cloud
+address 127.0.0.1:1884
+remote_username sagriot
+remote_password CLOUD_PASSWORD
+remote_clientid sagriot-gateway-bridge
+cleansession false
+restart_timeout 5 30
+
+# readings go up to the cloud, the cloud's answers come back
+topic sagriot/+/reading out 1
+topic sagriot/+/status out 1
+topic sagriot/+/decision out 1
+topic sagriot/+/twin_ack out 1
+topic sagriot/+/feedback out 1
+topic sagriot/+/cloud_decision in 1
+topic sagriot/+/config in 1
+topic sagriot/+/twin in 1
