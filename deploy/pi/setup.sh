@@ -35,7 +35,7 @@ chmod 600 deploy/pi/gateway.env
 
 echo "== cloud stack (Docker, port 1884)"
 cp -n deploy/pi/nodes.greenhouse.json cloud/nodes.json || true
-printf 'MQTT_USER=sagriot\nMQTT_PASSWORD=%s\nNODES_FILE=/app/nodes.json\nMQTT_PORT=1884\nTELEGRAM_TOKEN=\n' "$CL_PW" > cloud/.env
+printf 'MQTT_USER=sagriot\nMQTT_PASSWORD=%s\nNODES_FILE=/app/nodes.json\nMQTT_PORT=1884\nMODELS=--model tinyml=derya_model:predict --model chronos\nTELEGRAM_TOKEN=\n' "$CL_PW" > cloud/.env
 chmod 600 cloud/.env
 sudo docker run --rm -v "$REPO/cloud/mosquitto:/m" eclipse-mosquitto:2 \
   mosquitto_passwd -c -b /m/passwd sagriot "$CL_PW"

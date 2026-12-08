@@ -25,7 +25,9 @@ services:
       - cloud-state:/state            # twin + 24 h buffers survive restarts
     env_file: .env
     # service.py: baseline + digital twin (fake_cloud.py was the echo stand-in)
-    command: ["sh", "-c", "python -u service.py --host mosquitto --state /state $${NODES_FILE:+--nodes $$NODES_FILE}"]
+    # MODELS in .env: extra models next to the baseline, e.g.
+    #   MODELS=--model tinyml=derya_model:predict --model chronos
+    command: ["sh", "-c", "python -u service.py --host mosquitto --state /state $${NODES_FILE:+--nodes $$NODES_FILE} $${MODELS}"]
 
   telegram:
     image: sagriot-cloud
