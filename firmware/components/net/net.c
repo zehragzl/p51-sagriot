@@ -68,8 +68,10 @@ static void topic_kind(const char *topic, int len, char *kind, size_t n)
 static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     switch ((esp_mqtt_event_id_t)id) {
-    case MQTT_EVENT_CONNECTED:
-        ESP_LOGI(TAG, "MQTT connected to %s", CONFIG_SAGRIOT_MQTT_URI);
+    case MQTT_EVENT_CONNECTED: {
+        /* log the broker without user:password */
+        const char *at = strrchr(CONFIG_SAGRIOT_MQTT_URI, '@');
+        ESP_LOGI(TAG, "MQTT connected to %s", at ? at + 1 : CONFIG_SAGRIOT_MQTT_URI);
         atomic_fetch_add(&s_unacked, 1);   /* its PUBACK is counted below too */
         if (esp_mqtt_client_publish(s_mqtt, s_status_topic, s_online, 0, 1, 1) < 0) {
             atomic_fetch_sub(&s_unacked, 1);
@@ -78,6 +80,7 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         subscribe("config");
         xEventGroupSetBits(s_events, MQTT_UP);
         break;
+    }
     case MQTT_EVENT_PUBLISHED:   /* PUBACK for a QoS 1 message */
         if (atomic_load(&s_unacked) > 0) {
             atomic_fetch_sub(&s_unacked, 1);
@@ -109,7 +112,8 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        ESP_LOGW(TAG, "Wi-Fi disconnected, retrying");
+        ESP_LOGW(TAG, "Wi-Fi disconnected (reason %d), retrying",
+                 ((wifi_event_sta_disconnected_t *)data)->reason);
         esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
@@ -156,7 +160,7 @@ void net_start(const char *online_status)
     esp_mqtt_client_register_event(s_mqtt, ESP_EVENT_ANY_ID, mqtt_event, NULL);
 
     /* clock for the "ts" field */
-    esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG(CONFIG_SAGRIOT_NTP_SERVER);
     esp_netif_sntp_init(&sntp);
 
     /* Wi-Fi station */
