@@ -1,8 +1,20 @@
 # tinyml (Derya)
 
-The learned model on the node: int8 TensorFlow Lite Micro model and the code
-that runs it. Same input and output as the baseline: last 24 h (288 samples
-of VWC and VPD) in, 36-step (3 h) VWC forecast out.
+The learned model on the node and the code that runs it (plain C, quantized
+weights). Same input and output as the baseline: last 24 h (288 samples of
+VWC and VPD) in, 36-step (3 h) VWC forecast out.
+
+## Status (19 Dec 2026)
+
+| | Target | Result |
+|---|---|---|
+| Dry-soil events caught, unseen AGC greenhouse | >= 40 % | 54.6 % / 45.2 % (physics: 14.8 % / 24.0 %) |
+| Model in flash | <= 50 KB | 31.5 KB |
+| Time per forecast on the ESP32-S3 | <= 100 ms | 0.75 ms |
+| Same decision as the float model | >= 90 % | 99.91 % |
+
+Done: training and AGC evaluation, cloud model, node component, board
+bench, school pot test. Next: train on soil data.
 
 ## Selected model: linear forecaster
 
@@ -51,3 +63,12 @@ Check on the PC:
     python tools/compare_tinyml.py ../sagriot-dss data/snapshot_0909.csv
 
 On the board: `experiments/tinyml_bench/`.
+
+## School greenhouse pot
+
+`experiments/tinyml_pot_test/`: 20 days of the tomato pot (soil, never
+used in training), 433 windows without watering. Mean 3 h error 0.276 %VWC
+against 0.095 for the physics model: the model, trained on rockwool
+greenhouses watered every morning, does not transfer to a soil pot that
+dries for days. On the ESP32 the error is the same as on the PC
+(difference < 0.005).
