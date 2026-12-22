@@ -2,11 +2,11 @@ menu "SAgrIoT sensors"
 
     config SAGRIOT_I2C_SDA_GPIO
         int "SHT31 SDA pin"
-        default 8
+        default 4
 
     config SAGRIOT_I2C_SCL_GPIO
         int "SHT31 SCL pin"
-        default 9
+        default 5
 
     config SAGRIOT_RS485_TX_GPIO
         int "RS485 module DI (ESP TX) pin"
@@ -17,8 +17,8 @@ menu "SAgrIoT sensors"
         default 18
 
     config SAGRIOT_RS485_DE_GPIO
-        int "RS485 module DE+RE pin (-1: auto-direction module)"
-        default -1
+        int "RS485 module DE+RE (Waveshare RSE) pin (-1: auto-direction module)"
+        default 8
         range -1 48
 
     config SAGRIOT_PROBE_BAUD
@@ -32,12 +32,16 @@ menu "SAgrIoT sensors"
 
     config SAGRIOT_PROBE_PWR_GPIO
         int "Probe power MOSFET gate pin (-1: probe always on)"
-        default -1
+        default 7
         range -1 48
 
     config SAGRIOT_PROBE_PWR_ACTIVE_LOW
-        bool "Probe power is on when the pin is low (P-MOSFET, high side)"
-        default y
+        bool "Probe power is on when the pin is low (P-MOSFET gate driven directly)"
+        default n
+        help
+            The node's switch drives the IRF4905 gate through a 2N7000, so
+            the pin is high for "on" (30 Nov 2026). Say y only if the
+            P-MOSFET gate is wired to the ESP pin directly.
 
     config SAGRIOT_PROBE_WARMUP_MS
         int "Probe warm-up after power on (ms)"
@@ -47,5 +51,23 @@ menu "SAgrIoT sensors"
             Time from switching the probe on to the first Modbus request.
             Check the probe's datasheet; too short gives timeouts or
             wrong first values.
+
+    config SAGRIOT_BATT_ADC_GPIO
+        int "Battery voltage ADC pin (-1: not measured, batt_mv null)"
+        default -1
+        range -1 10
+        help
+            ADC1 pin (GPIO1-10 on the ESP32-S3) at the middle of a divider
+            from the cell (TP4056 output, before the MT3608) to GND.
+            Planned: 100k + 100k on GPIO1. -1 while the node runs from USB.
+
+    config SAGRIOT_BATT_DIVIDER_X100
+        int "Battery divider ratio x100 (cell voltage / pin voltage)"
+        default 200
+        range 100 1000
+        depends on SAGRIOT_BATT_ADC_GPIO >= 0
+        help
+            200 for two equal resistors. To calibrate: measure the cell with
+            a multimeter, compare with batt_mv and scale this value.
 
 endmenu

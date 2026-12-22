@@ -34,6 +34,11 @@ esp_err_t sensors_read(sensors_reading_t *out);
  * For the "error" status message, so the cause shows up at the gateway. */
 void sensors_last_errors(esp_err_t *sht31, esp_err_t *probe);
 
+/* Battery voltage in mV (cell side of the divider, averaged over a few
+ * ADC reads, calibrated by the chip's eFuse curve). -1 when no pin is set
+ * (CONFIG_SAGRIOT_BATT_ADC_GPIO = -1) or the ADC could not be read. */
+int sensors_read_batt_mv(void);
+
 /* Before deep sleep: probe off, power and DE pins held at their idle
  * level so they do not float while the chip sleeps. */
 void sensors_prepare_sleep(void);

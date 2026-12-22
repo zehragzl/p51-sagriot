@@ -18,6 +18,9 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/uart.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -340,5 +343,53 @@ void sensors_prepare_sleep(void)
     }
 #else
     (void)held;
+#endif
+}
+
+int sensors_read_batt_mv(void)
+{
+#if CONFIG_SAGRIOT_BATT_ADC_GPIO < 0
+    return -1;
+#else
+    adc_unit_t unit;
+    adc_channel_t chan;
+    if (adc_oneshot_io_to_channel(CONFIG_SAGRIOT_BATT_ADC_GPIO, &unit, &chan) != ESP_OK ||
+        unit != ADC_UNIT_1) {            /* ADC2 is shared with Wi-Fi */
+        ESP_LOGW(TAG, "battery: GPIO%d is not an ADC1 pin", CONFIG_SAGRIOT_BATT_ADC_GPIO);
+        return -1;
+    }
+    adc_oneshot_unit_handle_t adc;
+    adc_oneshot_unit_init_cfg_t ucfg = { .unit_id = unit };
+    if (adc_oneshot_new_unit(&ucfg, &adc) != ESP_OK) {
+        return -1;
+    }
+    adc_oneshot_chan_cfg_t ccfg = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
+    adc_oneshot_config_channel(adc, chan, &ccfg);
+
+    adc_cali_handle_t cali = NULL;
+    adc_cali_curve_fitting_config_t cal = {
+        .unit_id = unit, .chan = chan, .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT,
+    };
+    bool calibrated = adc_cali_create_scheme_curve_fitting(&cal, &cali) == ESP_OK;
+
+    int sum = 0, n = 0;
+    for (int i = 0; i < 8; i++) {
+        int raw, mv;
+        if (adc_oneshot_read(adc, chan, &raw) != ESP_OK) {
+            continue;
+        }
+        mv = calibrated && adc_cali_raw_to_voltage(cali, raw, &mv) == ESP_OK
+                 ? mv : raw * 3100 / 4095;     /* rough fallback without eFuse data */
+        sum += mv;
+        n++;
+    }
+    if (calibrated) {
+        adc_cali_delete_scheme_curve_fitting(cali);
+    }
+    adc_oneshot_del_unit(adc);
+    if (n == 0) {
+        return -1;
+    }
+    return (sum / n) * CONFIG_SAGRIOT_BATT_DIVIDER_X100 / 100;
 #endif
 }

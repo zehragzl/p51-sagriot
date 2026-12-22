@@ -68,6 +68,7 @@ typedef struct {
     float vwc, air_t, rh;
     float soil_t, ec;   /* NAN in replay: the log has no such columns */
     uint32_t err;       /* sensors_reading_t.err bits, 0 in replay */
+    int batt_mv;        /* -1: not measured (USB, or no divider pin set) */
 } sample_t;
 
 /* State kept across deep sleep (RTC slow memory, ~2.3 KB for the model) */
@@ -82,9 +83,9 @@ static sample_t read_sample(void)
 #if CONFIG_SAGRIOT_SOURCE_SENSORS
     sensors_reading_t r;
     sensors_read(&r);   /* failures are NAN + err bits */
-    return (sample_t){ r.vwc, r.air_t, r.rh, r.soil_t, r.ec, r.err };
+    return (sample_t){ r.vwc, r.air_t, r.rh, r.soil_t, r.ec, r.err, sensors_read_batt_mv() };
 #else
-    sample_t s = { g_vwc[s_next], g_air_temp[s_next], g_rh[s_next], NAN, NAN, 0 };
+    sample_t s = { g_vwc[s_next], g_air_temp[s_next], g_rh[s_next], NAN, NAN, 0, -1 };
     s_next = (s_next + 1) % kSamples;
     return s;
 #endif
@@ -117,19 +118,24 @@ static void fmt_ts(char *buf, size_t n)
 static void build_reading(char *msg, size_t n, uint32_t seq, const char *ts, sample_t s)
 {
     float vpd_now = s_model.vpd[(s_model.head + BASELINE_CONTEXT - 1) % BASELINE_CONTEXT];
-    char vwc[16], vpd[16], air_t[16], rh[16], soil_t[16], ec[16];
+    char vwc[16], vpd[16], air_t[16], rh[16], soil_t[16], ec[16], batt[16];
     fmt_num(vwc, sizeof vwc, s.vwc, 2);
     fmt_num(vpd, sizeof vpd, vpd_now, 3);
     fmt_num(air_t, sizeof air_t, s.air_t, 2);
     fmt_num(rh, sizeof rh, s.rh, 2);
     fmt_num(soil_t, sizeof soil_t, s.soil_t, 2);
     fmt_num(ec, sizeof ec, s.ec / 1000.0f, 3);   /* probe µS/cm -> contract dS/m */
+    if (s.batt_mv >= 0) {
+        snprintf(batt, sizeof batt, "%d", s.batt_mv);
+    } else {
+        snprintf(batt, sizeof batt, "null");
+    }
 
     snprintf(msg, n,
              "{\"v\":1,\"node\":\"%s\",\"seq\":%" PRIu32 ",\"ts\":%s,"
              "\"vwc\":%s,\"soil_t\":%s,\"ec\":%s,\"air_t\":%s,\"rh\":%s,\"vpd\":%s,"
-             "\"batt_mv\":null,\"err\":%" PRIu32 ",\"t_send_ms\":%" PRId64 "}",
-             CONFIG_SAGRIOT_NODE_ID, seq, ts, vwc, soil_t, ec, air_t, rh, vpd,
+             "\"batt_mv\":%s,\"err\":%" PRIu32 ",\"t_send_ms\":%" PRId64 "}",
+             CONFIG_SAGRIOT_NODE_ID, seq, ts, vwc, soil_t, ec, air_t, rh, vpd, batt,
              s.err, esp_timer_get_time() / 1000);
 }
 
