@@ -170,16 +170,26 @@ def pct(xs, q):
 
 
 def summarize(rows):
-    print(f"\n{'model':10s} {'n':>5s} {'forecasts':>9s} {'rtt med':>9s} {'p95':>8s} {'max':>8s} "
-          f"{'infer med':>10s}")
+    """Per model. rtt/infer over all readings and over those with a forecast
+    (the extra models only forecast once 288 readings fill the 24 h buffer)."""
+    print(f"\n{'model':10s} {'n':>5s} {'rtt med':>8s} {'p95':>7s} {'max':>8s} | "
+          f"{'forecasts':>9s} {'rtt med':>8s} {'p95':>7s} {'infer med':>9s} {'infer p95':>9s}")
     for model in sorted({r["model"] for r in rows}):
         rs = [r for r in rows if r["model"] == model]
         rtt = [float(r["rtt_ms"]) for r in rs]
-        inf = [float(r["infer_us"]) for r in rs if r["infer_us"] not in (None, "")]
-        fc = sum(1 for r in rs if r["vwc_pred_3h"] not in (None, ""))
-        print(f"{model:10s} {len(rs):5d} {fc:9d} {statistics.median(rtt):7.1f}ms "
-              f"{pct(rtt, .95):6.1f}ms {max(rtt):6.1f}ms "
-              + (f"{statistics.median(inf) / 1000:8.2f}ms" if inf else f"{'-':>10s}"))
+        fr = [r for r in rs if r["vwc_pred_3h"] not in (None, "", "None")]
+        frtt = [float(r["rtt_ms"]) for r in fr]
+        inf = [float(r["infer_us"]) / 1000 for r in fr if r["infer_us"] not in (None, "")]
+        line = (f"{model:10s} {len(rs):5d} {statistics.median(rtt):6.1f}ms {pct(rtt, .95):5.0f}ms "
+                f"{max(rtt):6.0f}ms | {len(fr):9d} ")
+        if frtt:
+            line += f"{statistics.median(frtt):6.1f}ms {pct(frtt, .95):5.0f}ms "
+        else:
+            line += f"{'-':>8s} {'-':>7s} "
+        line += (f"{statistics.median(inf):7.2f}ms {pct(inf, .95):7.2f}ms" if inf else f"{'-':>9s}")
+        print(line)
+    slow = sorted(rows, key=lambda r: -float(r["rtt_ms"]))[:3]
+    print("slowest: " + ", ".join(f"seq {r['seq']} {float(r['rtt_ms']):.0f} ms" for r in slow))
 
 
 def load(path):
