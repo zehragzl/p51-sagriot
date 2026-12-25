@@ -12,7 +12,9 @@ output folder, the numbers and figures the report needs:
   fig_error.png     3 h forecast error distribution per model
 
 Time is the gateway's arrival time (received_ms), which is there even when
-the node's ts is null. seq restarts when the node loses power; delivery is
+the node's ts is null. Where the gateway clock went back (the Pi booted
+without a real-time clock, 10 Dec 2026), the later rows are shifted to
+continue one cycle after the earlier ones; the summary lists the shifts. seq restarts when the node loses power; delivery is
 counted per run of increasing seq.
 
 Forecast error: each decision's vwc_pred_3h is compared with the reading
@@ -36,19 +38,63 @@ HORIZON_MS = 3 * 3600 * 1000
 TOL_MS = 5 * 60 * 1000
 
 
-def load(db_path, node, since):
+def clock_epochs(ms, back_ms=60000):
+    """Index of the clock epoch of each row, in arrival order: a new epoch
+    starts where the gateway clock went back (the Pi booted without a
+    real-time clock and restarted from an old saved time)."""
+    out, e = [], 0
+    for i in range(len(ms)):
+        if i and ms[i] < ms[i - 1] - back_ms:
+            e += 1
+        out.append(e)
+    return np.array(out)
+
+
+def fix_clock(r, d, period_ms):
+    """Shift each clock epoch so it starts one cycle after the previous epoch's
+    last reading. The real gap (how long the Pi was off) is unknown, so the
+    corrected times are a lower bound. Readings and decisions see the same
+    reboots, so their epochs are matched in order."""
+    fixes = []
+    if r.empty:
+        return r, d, fixes
+    r = r.assign(received_ms=r["received_ms"].astype("int64"))
+    re = clock_epochs(r["received_ms"].to_numpy())
+    shift = [0]
+    for k in range(1, re.max() + 1):
+        prev_end = r["received_ms"][re == k - 1].max() + shift[k - 1]
+        start = r["received_ms"][re == k].min()
+        shift.append(int(prev_end + period_ms - start))
+        fixes.append((k, shift[k]))
+    r["received_ms"] = r["received_ms"] + np.array(shift)[re]
+    if not d.empty and fixes:
+        d = d.assign(received_ms=d["received_ms"].astype("int64"))
+        de = clock_epochs(d["received_ms"].to_numpy())
+        if de.max() != re.max():
+            print(f"warning: {de.max()} clock jumps in decisions, {re.max()} in readings; "
+                  "decision times left as recorded")
+        else:
+            d["received_ms"] = d["received_ms"] + np.array(shift)[de]
+    return r, d, fixes
+
+
+def load(db_path, node, since, period_ms=300000):
     db = sqlite3.connect(db_path)
-    r = pd.read_sql_query("SELECT * FROM readings WHERE node = ? ORDER BY received_ms", db,
-                          params=(node,))
-    d = pd.read_sql_query("SELECT * FROM decisions WHERE node = ? ORDER BY received_ms", db,
-                          params=(node,))
+    # rowid = arrival order; received_ms can go back when the Pi boots without a clock
+    r = pd.read_sql_query("SELECT rowid AS rid, * FROM readings WHERE node = ? ORDER BY rowid",
+                          db, params=(node,))
+    d = pd.read_sql_query("SELECT rowid AS rid, * FROM decisions WHERE node = ? ORDER BY rowid",
+                          db, params=(node,))
     db.close()
+    r, d, fixes = fix_clock(r, d, period_ms)
     for df in (r, d):
         df["time"] = pd.to_datetime(df["received_ms"], unit="ms", utc=True)
+    r = r.sort_values("received_ms").reset_index(drop=True)
+    d = d.sort_values("received_ms").reset_index(drop=True)
     if since:
         t0 = pd.Timestamp(since, tz="UTC") if pd.Timestamp(since).tzinfo is None else pd.Timestamp(since)
         r, d = r[r["time"] >= t0], d[d["time"] >= t0]
-    return r.reset_index(drop=True), d.reset_index(drop=True)
+    return r.reset_index(drop=True), d.reset_index(drop=True), fixes
 
 
 def delivery(r):
@@ -169,10 +215,11 @@ def main():
     ap.add_argument("--node", default="sera01")
     ap.add_argument("--since", help="ISO time (UTC); earlier readings are left out")
     ap.add_argument("--out", default="reports/field")
+    ap.add_argument("--period-min", type=float, default=5.0, help="node cycle, minutes")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
-    r, d = load(args.db, args.node, args.since)
+    r, d, fixes = load(args.db, args.node, args.since, int(args.period_min * 60000))
     if r.empty:
         raise SystemExit(f"no readings for node {args.node} in {args.db}")
     arrived, expected, runs = delivery(r)
@@ -193,6 +240,13 @@ def main():
         f"Generated {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC from `{args.db}`.",
         f"Period: {r['time'].iloc[0]:%Y-%m-%d %H:%M} to {r['time'].iloc[-1]:%Y-%m-%d %H:%M} UTC "
         f"({days:.1f} days).",
+        "",
+        "## Gateway clock",
+        ("- No clock jumps found." if not fixes else
+         "- The gateway clock went back (Pi booted without a real-time clock); each later "
+         "clock epoch was shifted to start one cycle after the previous one (the real gap is "
+         "unknown, so times are a lower bound): "
+         + "; ".join(f"epoch {k}: +{ms / 3600000:.2f} h" for k, ms in fixes) + "."),
         "",
         "## Delivery",
         f"- Readings at the gateway: **{arrived} of {expected}** cycles "
