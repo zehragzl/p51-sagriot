@@ -164,6 +164,10 @@ def main():
     service = Service(node_config, args.state, models)
     if models:
         print("models: baseline + " + ", ".join(m.name for m in models))
+    for m in models:
+        if hasattr(m, "warm_up"):
+            took = m.warm_up()
+            print(f"{m.name}: " + ("disabled" if took is None else f"warmed up in {took:.1f} s"))
     handled = 0
 
     def on_connect(client, userdata, flags, reason_code, properties):

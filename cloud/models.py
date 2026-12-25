@@ -28,6 +28,7 @@ can answer "what if I water now"; Chronos only sees the VWC series.
 """
 from collections import deque
 import importlib
+import time
 import inspect
 import math
 
@@ -57,6 +58,15 @@ class ChronosModel:
                 self.error = f"{type(e).__name__}: {e}"
                 print(f"{self.name}: disabled ({self.error})")
         return self._pipeline
+
+    def warm_up(self):
+        """Load the weights and run one forecast now, at start-up, so the first
+        real reading is not the one that waits for it (14.5 s on the cloud VM,
+        22 Dec 2026). Returns the seconds it took, or None if disabled."""
+        t0 = time.perf_counter()
+        if self.predict(np.full(CONTEXT, 30.0), np.full(CONTEXT, 1.0)) is None:
+            return None
+        return time.perf_counter() - t0
 
     def predict(self, vwc, vpd, fc=None):          # fc unused: VWC series only
         pipeline = self._load()
