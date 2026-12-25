@@ -38,43 +38,59 @@ HORIZON_MS = 3 * 3600 * 1000
 TOL_MS = 5 * 60 * 1000
 
 
-def clock_epochs(ms, back_ms=60000):
-    """Index of the clock epoch of each row, in arrival order: a new epoch
-    starts where the gateway clock went back (the Pi booted without a
-    real-time clock and restarted from an old saved time)."""
+def clock_epochs(ms, back_ms=60000, gap_ms=2 * 3600000):
+    """Index of the clock epoch of each row, in arrival order. A new epoch
+    starts where the gateway clock jumped: back (the Pi booted without a
+    real-time clock and restarted from an old saved time) or far forward
+    (the clock was set right again, or the gateway was off for a while)."""
     out, e = [], 0
     for i in range(len(ms)):
-        if i and ms[i] < ms[i - 1] - back_ms:
+        if i and (ms[i] < ms[i - 1] - back_ms or ms[i] > ms[i - 1] + gap_ms):
             e += 1
         out.append(e)
     return np.array(out)
 
 
+def epoch_shifts(ms, ep, period_ms):
+    """An epoch that starts before the previous one ended (after correction)
+    is moved to start one cycle after it; the real gap is unknown, so the
+    result is a lower bound. An epoch that already starts later keeps its
+    times (its clock was right)."""
+    shift = [0]
+    for k in range(1, ep.max() + 1):
+        prev_end = ms[ep == k - 1].max() + shift[k - 1]
+        start = ms[ep == k].min()
+        shift.append(max(0, int(prev_end + period_ms - start)))
+    return shift
+
+
 def fix_clock(r, d, period_ms):
-    """Shift each clock epoch so it starts one cycle after the previous epoch's
-    last reading. The real gap (how long the Pi was off) is unknown, so the
-    corrected times are a lower bound. Readings and decisions see the same
-    reboots, so their epochs are matched in order."""
+    """Puts every reading and decision on one continuous time line.
+    Readings and decisions see the same jumps, so their epochs are matched
+    in order; each decision epoch takes its readings epoch's shift."""
     fixes = []
     if r.empty:
-        return r, d, fixes
+        return r.assign(epoch=0), d, fixes
     r = r.assign(received_ms=r["received_ms"].astype("int64"))
-    re = clock_epochs(r["received_ms"].to_numpy())
-    shift = [0]
-    for k in range(1, re.max() + 1):
-        prev_end = r["received_ms"][re == k - 1].max() + shift[k - 1]
-        start = r["received_ms"][re == k].min()
-        shift.append(int(prev_end + period_ms - start))
-        fixes.append((k, shift[k]))
-    r["received_ms"] = r["received_ms"] + np.array(shift)[re]
+    ms = r["received_ms"].to_numpy()
+    ep = clock_epochs(ms)
+    shift = epoch_shifts(ms, ep, period_ms)
+    fixes = [(k, sh) for k, sh in enumerate(shift) if sh]
+    r["received_ms"] = ms + np.array(shift)[ep]
+    r["epoch"] = ep
     if not d.empty and fixes:
         d = d.assign(received_ms=d["received_ms"].astype("int64"))
-        de = clock_epochs(d["received_ms"].to_numpy())
-        if de.max() != re.max():
-            print(f"warning: {de.max()} clock jumps in decisions, {re.max()} in readings; "
-                  "decision times left as recorded")
+        dms = d["received_ms"].to_numpy()
+        dep = clock_epochs(dms)
+        if dep.max() != ep.max():
+            print(f"warning: {dep.max()} clock jumps in decisions, {ep.max()} in readings; "
+                  "decisions placed by seq instead")
+            # fall back: each decision takes the shift of the reading with the same seq
+            # whose raw arrival is closest
+            idx = np.searchsorted(np.sort(ms), dms)
+            d["received_ms"] = dms + np.array(shift)[ep[np.clip(idx, 0, len(ms) - 1)]]
         else:
-            d["received_ms"] = d["received_ms"] + np.array(shift)[de]
+            d["received_ms"] = dms + np.array(shift)[dep]
     return r, d, fixes
 
 
@@ -147,7 +163,7 @@ def agreement(r, d):
     e = d[(d["source"] == "edge") & (d["model"].fillna("baseline") == "baseline")]
     c = d[(d["source"] == "cloud") & (d["model"] == "baseline")]
     m = pd.merge_asof(e.sort_values("received_ms"), c.sort_values("received_ms"),
-                      on="received_ms", by=["node", "seq"], direction="forward",
+                      on="received_ms", by=["node", "seq"], direction="nearest",
                       tolerance=60000, suffixes=("_e", "_c")).dropna(subset=["warn_c"])
     rows = {"pairs": len(m), "edge decisions": len(e), "cloud decisions": len(c)}
     if len(m):
@@ -243,10 +259,12 @@ def main():
         "",
         "## Gateway clock",
         ("- No clock jumps found." if not fixes else
-         "- The gateway clock went back (Pi booted without a real-time clock); each later "
-         "clock epoch was shifted to start one cycle after the previous one (the real gap is "
-         "unknown, so times are a lower bound): "
-         + "; ".join(f"epoch {k}: +{ms / 3600000:.2f} h" for k, ms in fixes) + "."),
+         "- The gateway clock went back (Pi booted without a real-time clock). Epochs that "
+         "started before the previous one ended were moved to start one cycle after it, so "
+         "the gaps between epochs (gateway off) are lower bounds: "
+         + "; ".join(f"epoch {k} +{ms / 3600000:.1f} h" for k, ms in fixes) + "."),
+        *[f"  - epoch {k}: {g['time'].min():%Y-%m-%d %H:%M} to {g['time'].max():%Y-%m-%d %H:%M} UTC, "
+          f"{len(g)} readings" for k, g in r.groupby("epoch")],
         "",
         "## Delivery",
         f"- Readings at the gateway: **{arrived} of {expected}** cycles "
